@@ -2,8 +2,7 @@
 
 Scanner de ensaio não destrutivo por micro-ondas: uma mesa XY com GRBL move a antena
 sobre a peça e um NanoVNA V2 mede o S11 em cada ponto. O app roda no navegador, com
-backend em Python (FastAPI), e substitui o app Tkinter antigo
-([ndtmwscanner](https://github.com/prof-davifr/ndtmwscanner)).
+backend em Python (FastAPI), e substitui o app Tkinter antigo.
 
 ## Como rodar
 
@@ -29,3 +28,8 @@ No Windows, `iniciar_scanner.bat` faz o mesmo.
 | `nanovna.py` | Driver do NanoVNA usado pelo laboratório (classe `NanoVNAV2`) |
 | `iniciar_scanner.bat` | Atalho para iniciar o app no Windows |
 | `dados/` | Scans salvos (fora do git) |
+
+## Licença
+
+GPL-3.0 (ver [LICENSE](LICENSE)). O `nanovna.py` deriva do driver do projeto NanoVNA,
+que é GPL-3.0, e o app importa esse driver.

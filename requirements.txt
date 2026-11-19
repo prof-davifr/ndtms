@@ -1,0 +1,6 @@
+fastapi
+uvicorn[standard]
+plotly
+pyserial
+numpy
+matplotlib

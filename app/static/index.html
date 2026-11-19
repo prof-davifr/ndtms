@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NDT Microwave Scanner</title>
+<link rel="stylesheet" href="/static/style.css">
+<script src="/vendor/plotly.min.js"></script>
+</head>
+<body>
+<header>
+  <div>
+    <h1>NDT Microwave Scanner</h1>
+    <span class="sub">IFBA · GPEND / GPSC</span>
+  </div>
+  <div id="conn-badges"></div>
+  <button id="btn-estop" class="estop" title="Para o scan e o movimento imediatamente">PARAR</button>
+</header>
+
+<div id="alarm" class="alarm hidden"></div>
+
+<main>
+  <!-- coluna de controle -->
+  <aside>
+    <section>
+      <h2>Conexão</h2>
+      <div class="row"><label>Mesa</label><select id="sel-grbl"></select></div>
+      <div class="row"><label>VNA</label><select id="sel-vna"></select></div>
+      <div class="row"><label><input type="checkbox" id="chk-sim"> Simulador (sem hardware)</label></div>
+      <div class="row">
+        <button id="btn-connect" class="primary">Conectar</button>
+        <button id="btn-disconnect">Desconectar</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>Posição <span id="state" class="pill">—</span></h2>
+      <div class="pos">
+        <div><span>X</span><b id="px">—</b></div>
+        <div><span>Y</span><b id="py">—</b></div>
+        <div><span>Z</span><b id="pz">—</b></div>
+      </div>
+      <div id="refinfo" class="hint"></div>
+      <div class="row">
+        <button id="btn-ref" title="Procura as chaves +X e +Y e define (0,0) a 2 mm delas">Referenciar XY</button>
+        <button id="btn-unlock">Destravar</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>Movimento manual</h2>
+      <div class="row"><label>Passo</label>
+        <select id="sel-jog">
+          <option>0.1</option><option>0.5</option><option selected>1</option><option>5</option><option>10</option>
+        </select> mm
+      </div>
+      <div class="jog">
+        <button data-jog="Y,1">+Y</button>
+        <button data-jog="X,-1">−X</button><button data-jog="X,1">+X</button>
+        <button data-jog="Y,-1">−Y</button>
+        <button data-jog="Z,1" class="z">Z ↑ sobe</button>
+        <button data-jog="Z,-1" class="z danger">Z ↓ desce</button>
+      </div>
+      <div class="row"><label>Ir para</label>
+        <input id="go-x" type="number" step="0.1" placeholder="X"> <input id="go-y" type="number" step="0.1" placeholder="Y">
+        <button id="btn-goto">Ir</button>
+      </div>
+      <details>
+        <summary>Avançado</summary>
+        <div class="row"><button id="btn-origin" title="Define a posição atual como (0,0) sem referenciar">Origem XY aqui</button></div>
+        <div class="row"><label>Afastar da chave</label>
+          <select id="sel-pull"><option value="X,-3">X −3</option><option value="X,3">X +3</option>
+            <option value="Y,-3">Y −3</option><option value="Y,3">Y +3</option></select>
+          <button id="btn-pull">Afastar</button>
+        </div>
+        <div class="row"><input id="gcode" placeholder="G-code / $"><button id="btn-gcode">Enviar</button></div>
+      </details>
+    </section>
+
+    <section>
+      <h2>Scan</h2>
+      <div class="row"><label>Modo</label>
+        <select id="s-mode"><option value="continuous">Contínuo (rápido)</option><option value="step">Passo a passo</option></select>
+      </div>
+      <div class="grid2">
+        <label>X início<input id="s-x0" type="number" step="0.5" value="-2"></label>
+        <label>X fim<input id="s-x1" type="number" step="0.5" value="-24"></label>
+        <label>Y início<input id="s-y0" type="number" step="0.5" value="-3"></label>
+        <label>Y fim<input id="s-y1" type="number" step="0.5" value="-39"></label>
+        <label>Passo (mm)<input id="s-step" type="number" step="0.1" value="1"></label>
+        <label>Pontos freq.<input id="s-n" type="number" value="101" min="1" max="255"></label>
+        <label>Fmin (GHz)<input id="s-f1" type="number" step="0.1" value="3"></label>
+        <label>Fmax (GHz)<input id="s-f2" type="number" step="0.1" value="4"></label>
+        <label>Veloc. (mm/min)<input id="s-feed" type="number" value="0" title="0 = automático (1 passo por varredura)"></label>
+        <label>Nome<input id="s-name" value="ensaio"></label>
+      </div>
+      <div id="s-estimate" class="hint"></div>
+      <div class="row">
+        <button id="btn-scan" class="primary">Iniciar scan</button>
+        <button id="btn-scan-stop">Parar scan</button>
+      </div>
+      <div class="progress"><div id="prog-bar"></div></div>
+      <div id="prog-text" class="hint"></div>
+    </section>
+  </aside>
+
+  <!-- visualização -->
+  <div class="view">
+    <div class="toolbar">
+      <label>Exibir
+        <select id="v-kind">
+          <option value="mag">|S11|</option><option value="db">|S11| (dB)</option>
+          <option value="phase">Fase (°)</option><option value="real">Re</option><option value="imag">Im</option>
+        </select>
+      </label>
+      <label><input type="checkbox" id="v-bg"> Subtrair fundo</label>
+      <label><input type="checkbox" id="v-smooth"> Interpolar</label>
+      <label><input type="checkbox" id="v-all"> Todas as freq.</label>
+      <label class="grow">Frequência <input type="range" id="v-f" min="0" max="100" value="50"> <b id="v-ftext">—</b></label>
+      <select id="v-saved" title="Scans salvos"><option value="">Abrir scan salvo…</option></select>
+      <a id="exp-csv" class="btn">CSV</a>
+      <a id="exp-npz" class="btn">NPZ</a>
+    </div>
+    <div id="scan-info" class="hint"></div>
+    <div class="plots">
+      <div class="card"><h3>C-scan</h3><div id="p-cscan" class="plot"></div></div>
+      <div class="card"><h3>B-scan <small id="bs-label"></small></h3><div id="p-bscan" class="plot"></div></div>
+      <div class="card"><h3>A-scan <small id="as-label"></small>
+        <button id="btn-live" class="small" title="Mede agora na posição atual">Medir agora</button></h3>
+        <div id="p-ascan" class="plot"></div></div>
+      <div class="card"><h3>Mensagens</h3><div id="log" class="log"></div></div>
+    </div>
+  </div>
+</main>
+<script src="/static/app.js"></script>
+</body>
+</html>

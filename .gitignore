@@ -1,0 +1,11 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Scans medidos (ficam na pasta ndtms\dados do Drive do grupo)
+dados/
+
+# SO
+.DS_Store
+Thumbs.db

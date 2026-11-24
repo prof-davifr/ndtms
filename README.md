@@ -15,9 +15,12 @@ python server.py
 O navegador abre em http://localhost:8000. A opção **Simulador** roda tudo sem hardware.
 No Windows, `iniciar_scanner.bat` faz o mesmo.
 
+Há também uma versão que roda só no navegador (Chrome ou Edge), sem Python: ver [web/README.md](web/README.md).
+
 ## Documentação
 
 - [app/README.md](app/README.md): uso do app, modos de scan, formato dos arquivos `.npz`
+- [web/README.md](web/README.md): versão só no navegador (Web Serial)
 - [HARDWARE.md](HARDWARE.md): configuração do GRBL, calibração dos eixos e desempenho do VNA
 
 ## Estrutura
@@ -25,6 +28,7 @@ No Windows, `iniciar_scanner.bat` faz o mesmo.
 | Caminho | Conteúdo |
 |---|---|
 | `app/` | Servidor, drivers, motor de scan, processamento e interface web |
+| `web/` | Versão só no navegador: a mesma interface, com os drivers em JavaScript (Web Serial) |
 | `nanovna.py` | Driver do NanoVNA usado pelo laboratório (classe `NanoVNAV2`) |
 | `iniciar_scanner.bat` | Atalho para iniciar o app no Windows |
 | `dados/` | Scans salvos (fora do git) |

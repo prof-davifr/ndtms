@@ -1,0 +1,53 @@
+# NDT Microwave Scanner (versão só no navegador)
+
+Mesma interface e mesmo funcionamento do app em [`../app`](../app/README.md), mas sem Python: o navegador fala
+direto com a mesa (GRBL) e com o NanoVNA V2 pela **Web Serial API**. Funciona no **Chrome** ou no **Edge**
+no computador. Os gráficos usam o Plotly do CDN, então a página precisa de internet para mostrá-los.
+
+## Como rodar
+
+A página precisa ser servida por HTTP (módulos JavaScript e Web Serial não funcionam em `file://`).
+Em qualquer PC com Python:
+
+```bash
+cd web
+python -m http.server 8000
+```
+
+e abra http://localhost:8000. Também funciona hospedada em HTTPS (por exemplo, GitHub Pages).
+
+## Diferenças em relação ao app em Python
+
+- **Portas seriais.** O navegador só acessa portas que o usuário autorizou. Na primeira vez, clique em
+  **Autorizar…** ao lado de "Mesa" e escolha a porta do Arduino; depois faça o mesmo para o VNA. O navegador
+  lembra as portas autorizadas, e "auto" escolhe pelo fabricante USB (Arduino/CH340/FTDI/CP210x para a mesa,
+  `04b4` para o VNA).
+- **Pasta de dados.** Em **Pasta de dados → Escolher pasta…**, escolha a pasta `ndtms\dados` do Drive do grupo.
+  Os scans são gravados nela e aparecem em "Abrir scan salvo…". O navegador lembra a pasta, mas pede a permissão
+  de novo a cada sessão (**Autorizar pasta**, ou automaticamente ao clicar em **Iniciar scan**). Sem pasta, cada
+  scan vira um download. **Abrir arquivo…** abre um `.npz` de qualquer lugar.
+- **Não feche nem recarregue a aba** durante um scan: a conexão com a mesa e o VNA é da aba. A página avisa
+  antes de fechar. Deixar a aba em segundo plano não atrapalha (os timers rodam num Web Worker).
+
+Os arquivos `.npz` são os mesmos do app em Python (mesmos campos, incluindo `meta` e as medidas brutas do modo
+contínuo): um abre os scans do outro, e o `np.load` lê os dois.
+
+## Arquivos
+
+| Arquivo | Função |
+|---|---|
+| `index.html`, `style.css` | Interface |
+| `js/app.js` | Lógica da interface |
+| `js/machine.js` | Estado da máquina e validações (o que o `server.py` faz) |
+| `js/grbl.js` | Driver do GRBL 0.9j e mesa simulada |
+| `js/vna.js` | Driver do NanoVNA V2 e VNA simulado |
+| `js/scan.js` | Motor de scan, leitura e gravação dos `.npz`, CSV |
+| `js/processing.js` | C-scan, B-scan, A-scan e subtração de fundo |
+| `js/npz.js` | Formato `.npz`/`.npy` do numpy |
+| `js/storage.js` | Pasta de dados (File System Access API) e downloads |
+| `js/serial.js`, `js/timer.js`, `js/util.js` | Web Serial, relógio em Web Worker, utilitários |
+| `test/sim.test.mjs` | Testes com o simulador e com o numpy (`npm test`, Node 22) |
+
+As particularidades do hardware (vigia dos fins de curso, reset pelo DTR, `$H` bloqueado, ordem dos pontos
+do V2) são tratadas como no app em Python; ver [`../app/README.md`](../app/README.md) e
+[`../HARDWARE.md`](../HARDWARE.md).

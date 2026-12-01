@@ -15,7 +15,8 @@ python server.py
 O navegador abre em http://localhost:8000. A opção **Simulador** roda tudo sem hardware.
 No Windows, `iniciar_scanner.bat` faz o mesmo.
 
-Há também uma versão que roda só no navegador (Chrome ou Edge), sem Python: ver [web/README.md](web/README.md).
+Há também uma versão que roda só no navegador (Chrome ou Edge), sem Python, publicada em
+https://prof-davifr.github.io/ndtms/: ver [web/README.md](web/README.md).
 
 ## Documentação
 

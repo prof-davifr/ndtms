@@ -4,7 +4,7 @@ import { GRBL_VIDS } from "./grbl.js";
 import { VNA_VIDS } from "./vna.js";
 import { Machine } from "./machine.js";
 import { cscan, bscan, ascan, apply } from "./processing.js";
-import { fileName, toNpz, fromNpz, cscanCsv, scanAxis, DEFAULT_PARAMS } from "./scan.js";
+import { fileName, toNpz, fromNpz, cscanCsv, scanAxis, scanXs, DEFAULT_PARAMS } from "./scan.js";
 import { DataFolder, hasFsAccess, download } from "./storage.js";
 
 const $ = (id) => document.getElementById(id);
@@ -29,6 +29,7 @@ let shownDone = -1; // progresso já desenhado
 let sel = { i: 0, j: 0 }; // ponto selecionado no C-scan
 let drawing = false;
 let redraw = false;
+let wasWaiting = false; // modo Tubulação: o scan já esperava o giro no último render
 
 function note(text, err) {
   const el = document.createElement("div");
@@ -136,7 +137,36 @@ function scanParams() {
     f2: +$("s-f2").value * 1e9,
     feed: +$("s-feed").value,
     name: $("s-name").value,
+    specimen: $("s-specimen").value,
+    tube_n: +$("s-tube-n").value,
+    tube_step: +$("s-tube-step").value,
   };
+}
+
+/** Mostra os campos do tipo de CP escolhido. */
+function updateSpecimen() {
+  const tube = $("s-specimen").value === "tube";
+  document.querySelectorAll(".flat-only").forEach((el) => el.classList.toggle("hidden", tube));
+  document.querySelectorAll(".tube-only").forEach((el) => el.classList.toggle("hidden", !tube));
+  $("s-tube-hint").classList.toggle("hidden", !tube);
+  $("s-step-label").textContent = tube ? "Passo Y (mm)" : "Passo (mm)";
+  estimate();
+}
+$("s-specimen").addEventListener("change", updateSpecimen);
+
+/** Bipe curto para chamar o usuário (giro do tubo). */
+function beep() {
+  try {
+    const ctx = new AudioContext();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.frequency.value = 880;
+    gain.gain.value = 0.15;
+    osc.connect(gain).connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.25);
+    osc.onended = () => ctx.close();
+  } catch {}
 }
 
 function fmtTime(s) {
@@ -148,7 +178,12 @@ function fmtTime(s) {
 function estimate() {
   const p = { ...DEFAULT_PARAMS, ...scanParams() };
   if (!(p.step > 0)) return;
-  const nx = scanAxis(p, p.x0, p.x1).length;
+  const tube = p.specimen === "tube";
+  if (tube && !(Number.isInteger(p.tube_n) && p.tube_n >= 1 && p.tube_step > 0)) {
+    $("s-estimate").textContent = "Posições do tubo: inteiro ≥ 1; passo X: positivo";
+    return;
+  }
+  const nx = scanXs(p).length;
   const ny = scanAxis(p, p.y0, p.y1).length;
   const T = 0.02 + p.npts / 300; // ~300 pontos de frequência por segundo (medido)
   let t;
@@ -158,9 +193,10 @@ function estimate() {
     const len = Math.abs(p.y1 - p.y0) + 3;
     t = nx * (len / v + len / 8 + 1.5);
   }
-  $("s-estimate").textContent = `${nx} × ${ny} = ${nx * ny} pontos · varredura ≈ ${(T * 1000).toFixed(0)} ms · tempo estimado ≈ ${fmtTime(t)}`;
+  $("s-estimate").textContent = `${nx} × ${ny} = ${nx * ny} pontos · varredura ≈ ${(T * 1000).toFixed(0)} ms · tempo estimado ≈ ${fmtTime(t)}` +
+    (tube ? ` + ${nx - 1} giro(s) do tubo` : "");
 }
-["s-mode", "s-x0", "s-x1", "s-y0", "s-y1", "s-step", "s-n", "s-feed"].forEach((id) => $(id).addEventListener("input", estimate));
+["s-mode", "s-x0", "s-x1", "s-y0", "s-y1", "s-step", "s-n", "s-feed", "s-tube-n", "s-tube-step"].forEach((id) => $(id).addEventListener("input", estimate));
 
 $("btn-scan").onclick = () => act(async () => {
   if (!folder.ready && hasFsAccess && folder.dir) await folder.authorize(); // aproveita o clique
@@ -175,6 +211,7 @@ $("btn-scan").onclick = () => act(async () => {
   });
 });
 $("btn-scan-stop").onclick = () => act(() => M.scanStop(), "Parando scan…");
+$("btn-scan-next").onclick = () => act(() => M.scanContinue(), "Tubo girado: medindo a linha seguinte");
 
 // ---------------- pasta de dados ----------------
 function showFolder() {
@@ -270,7 +307,15 @@ function render() {
     $("prog-text").textContent = sc.error ? `Erro: ${sc.error}`
       : sc.running ? `${p.msg} · ${p.done}/${p.total} · restante ≈ ${fmtTime(p.eta)}` : p.msg || "";
     $("btn-scan").disabled = sc.running;
+    $("prog-text").classList.toggle("waiting", Boolean(sc.waiting));
   } else $("btn-scan").disabled = false;
+  const waiting = Boolean(sc?.waiting);
+  $("btn-scan-next").classList.toggle("hidden", !waiting);
+  if (waiting && !wasWaiting) {
+    note(`Gire o tubo para a posição ${sc.waiting.index + 1}/${sc.waiting.total} e clique em 'Continuar'`);
+    beep();
+  }
+  wasWaiting = waiting;
 
   // redesenha quando muda o scan exibido ou chega uma linha nova
   const cur = M.current();
@@ -296,8 +341,11 @@ function viewOpts() {
 
 function infoLine(r) {
   const p = r.params ?? {};
-  const info = [r.file || "em andamento", p.mode === "step" ? "passo a passo" : "contínuo",
-    `${r.xs.length}×${r.ys.length} pts, passo ${p.step} mm`,
+  const mode = p.mode === "step" ? "passo a passo" : "contínuo";
+  const tube = p.specimen === "tube";
+  const info = [r.file || "em andamento", tube ? `tubulação (${mode})` : mode,
+    tube ? `${r.xs.length}×${r.ys.length} pts, passo X ${p.tube_step} mm de arco, passo Y ${p.step} mm`
+      : `${r.xs.length}×${r.ys.length} pts, passo ${p.step} mm`,
     `${(r.freqs[0] / 1e9).toFixed(2)}–${(r.freqs[r.freqs.length - 1] / 1e9).toFixed(2)} GHz`];
   if (r.duration_s) info.push(`duração ${fmtTime(r.duration_s)}`);
   if (r.feed) info.push(`${r.feed.toFixed(0)} mm/min`);
@@ -346,13 +394,13 @@ function drawPlots() {
   }, {
     type: "scatter", mode: "markers", x: [xs[sel.i]], y: [ys[sel.j]], hoverinfo: "skip",
     marker: { symbol: "cross-thin-open", size: 16, color: "#000", line: { width: 2 } },
-  }], { ...LAYOUT, xaxis: axisTitle("X (mm)"), yaxis: { ...axisTitle("Y (mm)"), scaleanchor: "x" }, showlegend: false }, PLOT_CFG);
+  }], { ...LAYOUT, xaxis: axisTitle(r.params?.specimen === "tube" ? "X (mm de arco)" : "X (mm)"), yaxis: { ...axisTitle("Y (mm)"), scaleanchor: "x" }, showlegend: false }, PLOT_CFG);
   bindClick();
 
   const a = ascan(r.S11, sel.i, sel.j, o.kind, o.bg);
   const b = bscan(r.S11, "y", sel.i, o.kind, o.bg);
   $("as-label").textContent = `X ${xs[sel.i].toFixed(2)}, Y ${ys[sel.j].toFixed(2)} mm`;
-  $("bs-label").textContent = `ao longo de Y em X = ${xs[sel.i].toFixed(2)} mm`;
+  $("bs-label").textContent = `ao longo de Y em X = ${xs[sel.i].toFixed(2)} mm${r.params?.specimen === "tube" ? " de arco" : ""}`;
   Plotly.react("p-ascan", [{ x: ghz, y: clean(a), mode: "lines", line: { width: 1.5 } }],
     { ...LAYOUT, xaxis: axisTitle("Frequência (GHz)"), yaxis: axisTitle(KIND_LABEL[o.kind]) }, PLOT_CFG);
   Plotly.react("p-bscan", [{ type: "heatmap", x: ghz, y: ys, z: b.map(clean), colorscale: "Jet",
@@ -419,6 +467,6 @@ await loadPorts();
 await folder.restore();
 showFolder();
 await loadSaved();
-estimate();
+updateSpecimen();
 render();
 setInterval(render, 250);

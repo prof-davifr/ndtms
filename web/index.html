@@ -88,12 +88,21 @@
       <div class="row"><label>Modo</label>
         <select id="s-mode"><option value="continuous">Contínuo (rápido)</option><option value="step">Passo a passo</option></select>
       </div>
+      <div class="row"><label>Tipo de CP</label>
+        <select id="s-specimen"><option value="flat">Plano</option><option value="tube">Tubulação</option></select>
+      </div>
+      <div id="s-tube-hint" class="hint hidden">A mesa fica no X atual: alinhe a antena sobre o tubo antes. Entre as linhas,
+        gire o tubo à mão e clique em <b>Continuar</b>.</div>
       <div class="grid2">
-        <label>X início<input id="s-x0" type="number" step="0.5" value="-2"></label>
-        <label>X fim<input id="s-x1" type="number" step="0.5" value="-24"></label>
+        <label class="flat-only">X início<input id="s-x0" type="number" step="0.5" value="-2"></label>
+        <label class="flat-only">X fim<input id="s-x1" type="number" step="0.5" value="-24"></label>
+        <label class="tube-only hidden">Posições do tubo<input id="s-tube-n" type="number" min="1" step="1" value="12"
+          title="Número de linhas medidas (pontos em X), incluindo a posição inicial"></label>
+        <label class="tube-only hidden">Passo X (mm de arco)<input id="s-tube-step" type="number" step="0.5" min="0" value="5"
+          title="Distância, na superfície do tubo, entre duas posições"></label>
         <label>Y início<input id="s-y0" type="number" step="0.5" value="-3"></label>
         <label>Y fim<input id="s-y1" type="number" step="0.5" value="-39"></label>
-        <label>Passo (mm)<input id="s-step" type="number" step="0.1" value="1"></label>
+        <label><span id="s-step-label">Passo (mm)</span><input id="s-step" type="number" step="0.1" value="1"></label>
         <label>Pontos freq.<input id="s-n" type="number" value="101" min="1" max="255"></label>
         <label>Fmin (GHz)<input id="s-f1" type="number" step="0.1" value="3"></label>
         <label>Fmax (GHz)<input id="s-f2" type="number" step="0.1" value="4"></label>
@@ -104,6 +113,7 @@
       <div class="row">
         <button id="btn-scan" class="primary">Iniciar scan</button>
         <button id="btn-scan-stop">Parar scan</button>
+        <button id="btn-scan-next" class="primary attn hidden" title="O tubo já está na posição seguinte">Continuar (tubo girado)</button>
       </div>
       <div class="progress"><div id="prog-bar"></div></div>
       <div id="prog-text" class="hint"></div>

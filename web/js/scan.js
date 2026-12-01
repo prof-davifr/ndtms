@@ -1,4 +1,5 @@
-// Motor de scan: modo passo a passo e modo contínuo (raster ao longo de Y), como o scan.py.
+// Motor de scan: modo passo a passo e modo contínuo (raster ao longo de Y), como o scan.py,
+// e o modo Tubulação: a mesa fica num X só e o usuário gira o tubo à mão entre as linhas.
 import { now, sleep } from "./timer.js";
 import { interp, linspace, pyRound } from "./util.js";
 import { LimitHit } from "./grbl.js";
@@ -13,7 +14,7 @@ export const DEFAULT_PARAMS = {
   x1: -10.0,
   y0: 0.0,
   y1: -10.0,
-  step: 1.0, // mm (grade em X e Y)
+  step: 1.0, // mm (grade em X e Y; em Tubulação, só em Y)
   f1: 3e9,
   f2: 4e9,
   npts: 101,
@@ -21,7 +22,25 @@ export const DEFAULT_PARAMS = {
   overscan: 1.5, // mm antes/depois de cada linha no modo contínuo
   settle: 0.05, // s de espera após parar, no modo passo a passo
   name: "scan",
+  specimen: "flat", // "flat" | "tube"
+  tube_n: 4, // Tubulação: posições do tubo (pontos em X)
+  tube_step: 1.0, // Tubulação: passo X, em mm de arco na superfície do tubo
+  tube_x: null, // Tubulação: X da mesa (WPos), fixo durante o scan
 };
+
+/** Grade em X: posições da mesa no CP plano; mm de arco a partir da posição inicial no tubo. */
+export function scanXs(p) {
+  if (p.specimen === "tube") return linspace(0, (p.tube_n - 1) * p.tube_step, Math.max(p.tube_n, 1));
+  return scanAxis(p, p.x0, p.x1);
+}
+
+/** Erro nos parâmetros do modo Tubulação, ou null. */
+export function tubeError(p) {
+  if (p.specimen !== "tube") return null;
+  if (!(Number.isInteger(p.tube_n) && p.tube_n >= 1)) return "O número de posições do tubo deve ser um inteiro ≥ 1";
+  if (!(p.tube_step > 0)) return "O passo X do tubo deve ser positivo";
+  return null;
+}
 
 export function scanAxis(p, a0, a1) {
   const n = pyRound(Math.abs(a1 - a0) / p.step) + 1;
@@ -46,6 +65,9 @@ export class Scanner {
     this.result = null; // { S11, xs, ys, freqs, params, ... }
     this.error = null;
     this.task = null;
+    this.waiting = null; // Tubulação: { index, total, x } enquanto espera o giro do tubo
+    this.waited = 0; // s gastos na espera dos giros (fora da estimativa de tempo)
+    this._resume = null;
   }
 
   // ---- controle ----
@@ -55,7 +77,12 @@ export class Scanner {
     if (this.running) throw new Error("Já existe um scan em andamento");
     const p = { ...DEFAULT_PARAMS, ...params };
     if (!(p.step > 0)) throw new Error("O passo deve ser positivo");
+    const te = tubeError(p);
+    if (te) throw new Error(te);
+    if (p.specimen === "tube" && !Number.isFinite(p.tube_x)) throw new Error("X da mesa não definido para o modo Tubulação");
     this.stopFlag = false;
+    this.waiting = null;
+    this.waited = 0;
     this.error = null;
     this.running = true;
     this.progress = { done: 0, total: 0, eta: null, msg: "Configurando o VNA" };
@@ -65,15 +92,46 @@ export class Scanner {
 
   stop() {
     this.stopFlag = true;
+    this.waiting = null;
+    this._resume?.();
+  }
+
+  /** Tubulação: o usuário girou o tubo; mede a linha seguinte. */
+  proceed() {
+    if (!this.waiting) throw new Error("O scan não está esperando o giro do tubo");
+    this.waiting = null; // já: a interface esconde o botão e não confirma o mesmo giro duas vezes
+    this._resume?.();
+  }
+
+  /** Tubulação: antes da linha i, espera o usuário girar o tubo e confirmar. */
+  async _waitTurn(i, xs) {
+    if (this.result.params.specimen !== "tube" || i === 0) return;
+    const msg = this.progress.msg;
+    const t = Date.now();
+    this.waiting = { index: i, total: xs.length, x: xs[i] };
+    this.progress.msg = `Gire o tubo para a posição ${i + 1}/${xs.length} (X = ${xs[i].toFixed(2)} mm de arco) e clique em 'Continuar'`;
+    try {
+      await new Promise((resolve) => {
+        this._resume = resolve;
+        if (this.stopFlag) resolve();
+      });
+    } finally {
+      this._resume = null;
+      this.waiting = null;
+      this.waited += (Date.now() - t) / 1000;
+      this.progress.msg = msg;
+    }
   }
 
   // ---- execução ----
   async _run(p, save) {
     const tStart = Date.now();
+    let xm0 = null; // X da mesa na primeira linha (volta para ele no fim)
     try {
       await this.vna.configure(p.f1, p.f2, p.npts);
-      const xs = scanAxis(p, p.x0, p.x1);
+      const xs = scanXs(p);
       const ys = scanAxis(p, p.y0, p.y1);
+      const xm = p.specimen === "tube" ? Array.from(xs, () => p.tube_x) : Array.from(xs); // X da mesa por linha
       this.result = {
         S11: emptyS11(xs.length, ys.length, p.npts),
         xs,
@@ -83,8 +141,9 @@ export class Scanner {
         started: isoLocal(),
         complete: false,
       };
-      if (p.mode === "step") await this._runStep(p, xs, ys, this.result.S11);
-      else await this._runContinuous(p, xs, ys, this.result.S11);
+      xm0 = xm[0];
+      if (p.mode === "step") await this._runStep(p, xs, xm, ys, this.result.S11);
+      else await this._runContinuous(p, xs, xm, ys, this.result.S11);
       this.result.complete = !this.stopFlag;
       this.progress.msg = this.result.complete ? "Concluído" : "Interrompido";
     } catch (e) {
@@ -108,29 +167,30 @@ export class Scanner {
       this.running = false;
       try {
         if (!this.grbl.alarm && this.result && this.error == null) {
-          await this.grbl.move_to(this.result.xs[0], this.result.ys[0], null, MAX_FEED);
+          await this.grbl.move_to(xm0, this.result.ys[0], null, MAX_FEED);
         }
       } catch {}
     }
   }
 
   _eta(done, total, t0) {
-    const el = (Date.now() - t0) / 1000;
+    const el = (Date.now() - t0) / 1000 - this.waited;
     Object.assign(this.progress, { done, total, eta: done ? Math.round((el / done) * (total - done) * 10) / 10 : null });
   }
 
-  async _runStep(p, xs, ys, S) {
+  async _runStep(p, xs, xm, ys, S) {
     const total = xs.length * ys.length;
     const nf = p.npts;
     let done = 0;
     const t0 = Date.now();
     this.progress.msg = "Scan passo a passo";
     for (let i = 0; i < xs.length; i++) {
+      await this._waitTurn(i, xs);
       const order = [...ys.keys()];
       if (i % 2) order.reverse(); // serpentina
       for (const j of order) {
         if (this.stopFlag) return;
-        await this.grbl.move_to(xs[i], ys[j], null, MAX_FEED);
+        await this.grbl.move_to(xm[i], ys[j], null, MAX_FEED);
         await sleep(p.settle * 1000);
         const [, , s] = await this.vna.sweep();
         const o = (i * ys.length + j) * nf;
@@ -143,7 +203,7 @@ export class Scanner {
     }
   }
 
-  async _runContinuous(p, xs, ys, S) {
+  async _runContinuous(p, xs, xm, ys, S) {
     const T = this.vna.sweep_time;
     const feed = p.feed > 0 ? p.feed : Math.min(MAX_FEED, (p.step / T) * 60.0);
     const v = feed / 60.0;
@@ -156,8 +216,9 @@ export class Scanner {
     this.progress.msg = `Scan contínuo a ${feed.toFixed(0)} mm/min (${v.toFixed(2)} mm/s, ${(v * T).toFixed(2)} mm por varredura)`;
     const t0 = Date.now();
     for (let i = 0; i < xs.length; i++) {
+      await this._waitTurn(i, xs);
       if (this.stopFlag) return;
-      await this.grbl.move_to(xs[i], ya, null, MAX_FEED);
+      await this.grbl.move_to(xm[i], ya, null, MAX_FEED);
       await this.grbl.send(`G90 G1 Y${yb.toFixed(3)} F${feed.toFixed(0)}`);
       const tLine = now();
       const sweeps = [];

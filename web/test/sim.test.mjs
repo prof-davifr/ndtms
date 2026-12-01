@@ -60,6 +60,63 @@ test("scan passo a passo preenche todos os pontos", async () => {
   }
 });
 
+/** Espera `cond()` ficar verdadeira (laço curto, com tempo limite). */
+async function until(cond, ms = 20000) {
+  const t = Date.now();
+  while (!cond()) {
+    if (Date.now() - t > ms) throw new Error("tempo esgotado");
+    await new Promise((r) => setTimeout(r, 20));
+  }
+}
+
+for (const mode of ["continuous", "step"]) {
+  test(`tubulação (${mode}): X parado, espera o giro entre as linhas`, { timeout: 60000 }, async () => {
+    const m = await connected();
+    try {
+      await m.goto(-12, -2);
+      const task = m.scanStart({ mode, specimen: "tube", tube_n: 3, tube_step: 2, y0: -2, y1: -6, step: 1, npts: 11 });
+      for (let k = 1; k < 3; k++) {
+        await until(() => m.scanner.waiting);
+        assert.equal(m.scanner.waiting.index, k);
+        assert.equal(m.state().scan.waiting.total, 3);
+        assert.ok(Math.abs(m.grbl.wpos[0] + 12) < 0.01, `X da mesa mudou: ${m.grbl.wpos[0]}`);
+        m.scanContinue();
+      }
+      await task;
+      const r = m.current();
+      assert.equal(m.scanner.error, null);
+      assert.equal(r.complete, true);
+      assert.deepEqual(r.S11.shape, [3, 5, 11]);
+      assert.deepEqual(Array.from(r.xs), [0, 2, 4]);
+      assert.equal(r.params.specimen, "tube");
+      assert.equal(r.params.tube_x, -12);
+      assert.ok(r.S11.re.every(Number.isFinite));
+      assert.ok(Math.abs(m.grbl.wpos[0] + 12) < 0.01);
+      if (mode === "continuous") assert.deepEqual(new Set(r.raw_line), new Set([0, 1, 2]));
+    } finally {
+      await m.disconnect();
+    }
+  });
+}
+
+test("tubulação: parar durante a espera encerra o scan incompleto", { timeout: 60000 }, async () => {
+  const m = await connected();
+  try {
+    assert.throws(() => m.scanContinue(), /não está esperando/);
+    const task = m.scanStart({ specimen: "tube", tube_n: 4, tube_step: 3, y0: -2, y1: -4, step: 1, npts: 7 });
+    await until(() => m.scanner.waiting);
+    m.scanStop();
+    await task;
+    assert.equal(m.scanner.error, null);
+    assert.equal(m.current().complete, false);
+    assert.equal(m.scanner.waiting, null);
+    assert.throws(() => m.scanStart({ specimen: "tube", tube_n: 2.5 }), /inteiro/);
+    assert.throws(() => m.scanStart({ specimen: "tube", tube_step: 0 }), /positivo/);
+  } finally {
+    await m.disconnect();
+  }
+});
+
 test("referência, faixa segura e recusa de alvos fora dela", { timeout: 120000 }, async () => {
   const m = await connected();
   try {

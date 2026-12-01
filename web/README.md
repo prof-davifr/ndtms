@@ -14,7 +14,10 @@ cd web
 python -m http.server 8000
 ```
 
-e abra http://localhost:8000. Também funciona hospedada em HTTPS (por exemplo, GitHub Pages).
+e abra http://localhost:8000.
+
+Também está publicada no GitHub Pages: **https://prof-davifr.github.io/ndtms/**. O workflow
+`.github/workflows/pages.yml` publica a pasta `web/` a cada push no `main`.
 
 ## Diferenças em relação ao app em Python
 
@@ -28,6 +31,23 @@ e abra http://localhost:8000. Também funciona hospedada em HTTPS (por exemplo, 
   scan vira um download. **Abrir arquivo…** abre um `.npz` de qualquer lugar.
 - **Não feche nem recarregue a aba** durante um scan: a conexão com a mesa e o VNA é da aba. A página avisa
   antes de fechar. Deixar a aba em segundo plano não atrapalha (os timers rodam num Web Worker).
+
+## Modo Tubulação (giro manual)
+
+Para corpos de prova tubulares, sem motor para girar o tubo. Só a versão do navegador tem este modo.
+
+1. Com o jog, alinhe a antena sobre o tubo. A mesa fica neste X durante todo o scan.
+2. Em **Tipo de CP**, escolha **Tubulação**. Preencha **Posições do tubo** (pontos em X, incluindo a posição
+   inicial), **Passo X** (mm de arco na superfície do tubo), Y início, Y fim e **Passo Y**. O **Modo** (contínuo
+   ou passo a passo) vale para cada linha em Y.
+3. Clique em **Iniciar scan**. O app mede a primeira linha em Y e espera: a página dá um bipe e mostra
+   **Continuar (tubo girado)**.
+4. Gire o tubo de um passo X e clique em **Continuar**. Repita até a última posição. **Parar scan** ou **PARAR**
+   também funcionam durante a espera (o scan fica incompleto e é gravado).
+
+No `.npz`, `xs` é a posição em mm de arco a partir da posição inicial (0, passo X, 2·passo X, …), e o
+`meta.params` tem `specimen = "tube"`, `tube_n`, `tube_step` e `tube_x` (o X da mesa). A estimativa de tempo
+e o tempo restante não contam o tempo dos giros.
 
 Os arquivos `.npz` são os mesmos do app em Python (mesmos campos, incluindo `meta` e as medidas brutas do modo
 contínuo): um abre os scans do outro, e o `np.load` lê os dois.

@@ -3,7 +3,7 @@
 import { sleep } from "./timer.js";
 import { Grbl, GrblError, LimitHit, SimGrbl } from "./grbl.js";
 import { SimVna, Vna } from "./vna.js";
-import { Scanner, DEFAULT_PARAMS } from "./scan.js";
+import { Scanner, DEFAULT_PARAMS, tubeError } from "./scan.js";
 
 // Faixa segura após o referenciamento (WPos, mm). Chaves: +X/+Y em +2, −X em ≈ −28, −Y em ≈ −43.
 export const SAFE = { X: [-26.0, 0.0], Y: [-41.0, 0.0] };
@@ -108,7 +108,10 @@ export class Machine {
     }
     if (this.vna) s.vna = { port: this.vna.port, f1: this.vna.f1, f2: this.vna.f2, n: this.vna.n, sweep_time: this.vna.sweep_time };
     const sc = this.scanner;
-    if (sc) s.scan = { running: sc.running, progress: { ...sc.progress }, error: sc.error, has_result: sc.result != null, file: sc.result?.file ?? null };
+    if (sc) {
+      s.scan = { running: sc.running, progress: { ...sc.progress }, error: sc.error, has_result: sc.result != null,
+        file: sc.result?.file ?? null, waiting: sc.waiting ? { ...sc.waiting } : null };
+    }
     return s;
   }
 
@@ -228,24 +231,36 @@ export class Machine {
     if (g.alarm || g.state === "Alarm") throw new Error("Mesa em alarme: use 'Destravar' (ou 'Referenciar XY') antes");
     if (g.limits.X || g.limits.Y) throw new Error("Há uma chave de fim de curso pressionada: afaste o eixo antes");
     const p = { ...DEFAULT_PARAMS, ...params };
-    for (const k of ["x0", "x1", "y0", "y1", "step", "f1", "f2", "npts"]) {
+    const tube = p.specimen === "tube";
+    const keys = tube ? ["y0", "y1", "step", "f1", "f2", "npts", "tube_n", "tube_step"] : ["x0", "x1", "y0", "y1", "step", "f1", "f2", "npts"];
+    for (const k of keys) {
       if (!Number.isFinite(p[k])) throw new Error(`Valor inválido em '${k}'`);
     }
+    const te = tubeError(p);
+    if (te) throw new Error(te);
+    if (tube) p.tube_x = Math.round(g.wpos[0] * 1000) / 1000; // a mesa fica no X atual
     if (g.safe_range(SAFE)) {
       const margin = p.mode === "continuous" ? p.overscan : 0;
-      for (const v of [p.x0, p.x1]) this.checkTarget(v, null);
+      for (const v of tube ? [p.tube_x] : [p.x0, p.x1]) this.checkTarget(v, null);
       for (const v of [p.y0, p.y1]) this.checkTarget(null, v, margin);
     } else {
       this.msg("Aviso: mesa não referenciada, área não validada (só a vigia dos fins de curso protege)");
     }
     this.loaded = null;
     const task = this.scanner.start(p, this.save);
-    this.msg(`Scan iniciado (${p.mode})`);
+    const mode = p.mode === "step" ? "passo a passo" : "contínuo";
+    this.msg(tube ? `Scan iniciado (tubulação, ${mode}, mesa em X = ${p.tube_x.toFixed(2)} mm)` : `Scan iniciado (${p.mode})`);
     return task;
   }
 
   scanStop() {
     this.scanner?.stop();
+  }
+
+  /** Modo Tubulação: o tubo já foi girado; o scan mede a linha seguinte. */
+  scanContinue() {
+    if (!this.scanner?.running || !this.scanner.waiting) throw new Error("O scan não está esperando o giro do tubo");
+    this.scanner.proceed();
   }
 
   /** Scan exibido: o do scanner (em andamento ou o último) ou o aberto de um arquivo. */

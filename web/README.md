@@ -29,6 +29,10 @@ Também está publicada no GitHub Pages: **https://prof-davifr.github.io/ndtms/*
   Os scans são gravados nela e aparecem em "Abrir scan salvo…". O navegador lembra a pasta, mas pede a permissão
   de novo a cada sessão (**Autorizar pasta**, ou automaticamente ao clicar em **Iniciar scan**). Sem pasta, cada
   scan vira um download. **Abrir arquivo…** abre um `.npz` de qualquer lugar.
+- **Referência obrigatória para o scan.** Quando o GRBL liga, o (0, 0) fica onde a mesa parou, e a área do
+  scan pode passar dos limites. Por isso, o scan só começa com a mesa referenciada. Sem referência, **Iniciar
+  scan** pergunta se o app deve referenciar XY agora; com OK, a mesa referencia e o scan começa. No modo
+  Tubulação, o app só referencia: alinhe a antena sobre o tubo de novo e clique em **Iniciar scan**.
 - **Não feche nem recarregue a aba** durante um scan: a conexão com a mesa e o VNA é da aba. A página avisa
   antes de fechar. Deixar a aba em segundo plano não atrapalha (os timers rodam num Web Worker).
 
@@ -36,7 +40,8 @@ Também está publicada no GitHub Pages: **https://prof-davifr.github.io/ndtms/*
 
 Para corpos de prova tubulares, sem motor para girar o tubo. Só a versão do navegador tem este modo.
 
-1. Com o jog, alinhe a antena sobre o tubo. A mesa fica neste X durante todo o scan.
+1. Clique em **Referenciar XY** (se a mesa ainda não tem referência). Depois, com o jog, alinhe a antena sobre o
+   tubo. A mesa fica neste X durante todo o scan.
 2. Em **Tipo de CP**, escolha **Tubulação**. Preencha **Posições do tubo** (pontos em X, incluindo a posição
    inicial), **Passo X** (mm de arco na superfície do tubo), Y início, Y fim e **Passo Y**. O **Modo** (contínuo
    ou passo a passo) vale para cada linha em Y.

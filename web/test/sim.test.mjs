@@ -21,7 +21,7 @@ function hasNumpy() {
 }
 
 async function connected() {
-  const m = new Machine({ onMessage: () => {} });
+  const m = new Machine({ onMessage: () => {}, requireReference: false }); // os testes rápidos rodam sem referenciar
   await m.connect({ simulate: true });
   await m.unlock();
   return m;
@@ -120,6 +120,8 @@ test("tubulação: parar durante a espera encerra o scan incompleto", { timeout:
 test("referência, faixa segura e recusa de alvos fora dela", { timeout: 120000 }, async () => {
   const m = await connected();
   try {
+    m.requireReference = true; // o padrão do app
+    assert.throws(() => m.scanStart({ x0: -2, x1: -4, y0: -3, y1: -5 }), /não referenciada/);
     await m.reference();
     const g = m.grbl.info();
     assert.equal(g.referenced.X && g.referenced.Y, true);

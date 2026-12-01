@@ -200,7 +200,24 @@ function estimate() {
 
 $("btn-scan").onclick = () => act(async () => {
   if (!folder.ready && hasFsAccess && folder.dir) await folder.authorize(); // aproveita o clique
-  const task = M.scanStart(scanParams());
+  const p = scanParams();
+  if (M.grbl && !M.safeRange()) {
+    // sem referência, o (0, 0) é onde a mesa estava ao ligar: a área do scan pode passar do curso
+    const tube = p.specimen === "tube";
+    const ask = "A mesa não está referenciada: as posições do scan podem passar dos limites da mesa.\n\n" +
+      "Referenciar XY agora? A mesa vai até as chaves +X e +Y." +
+      (tube ? "\n\nModo Tubulação: depois da referência, alinhe a antena sobre o tubo de novo e clique em 'Iniciar scan'." : "");
+    if (!confirm(ask)) {
+      note("Scan cancelado: mesa não referenciada");
+      return;
+    }
+    await M.reference();
+    if (tube) {
+      note("Referência concluída. Alinhe a antena sobre o tubo com o jog e clique em 'Iniciar scan'.");
+      return;
+    }
+  }
+  const task = M.scanStart(p);
   shown = null;
   task.then(() => {
     const sc = M.scanner;

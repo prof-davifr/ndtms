@@ -9,7 +9,7 @@ import { Scanner, DEFAULT_PARAMS, tubeError } from "./scan.js";
 export const SAFE = { X: [-26.0, 0.0], Y: [-41.0, 0.0] };
 
 export class Machine {
-  constructor({ onMessage = () => {} } = {}) {
+  constructor({ onMessage = () => {}, requireReference = true } = {}) {
     this.grbl = null;
     this.vna = null;
     this.scanner = null;
@@ -18,6 +18,9 @@ export class Machine {
     this.onMessage = onMessage;
     this.loaded = null; // scan aberto de um arquivo
     this.save = null; // função que grava o resultado de um scan e devolve o nome do arquivo
+    // Sem referência, o (0, 0) fica onde a mesa estava ao ligar, e a área do scan pode passar
+    // do curso. Só os testes com o simulador desligam esta exigência.
+    this.requireReference = requireReference;
   }
 
   msg(text) {
@@ -243,6 +246,8 @@ export class Machine {
       const margin = p.mode === "continuous" ? p.overscan : 0;
       for (const v of tube ? [p.tube_x] : [p.x0, p.x1]) this.checkTarget(v, null);
       for (const v of [p.y0, p.y1]) this.checkTarget(null, v, margin);
+    } else if (this.requireReference) {
+      throw new Error("Mesa não referenciada: use 'Referenciar XY' antes do scan");
     } else {
       this.msg("Aviso: mesa não referenciada, área não validada (só a vigia dos fins de curso protege)");
     }
